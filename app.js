@@ -8,6 +8,7 @@ const ERRORS = {
   HOST_ONLY: '방장만 할 수 있어요.', COOLDOWN: '아직 기다려야 해요.', NO_EMERGENCY: '긴급 회의를 다 썼어요.',
   BAD_TARGET: '고를 수 없는 사람이에요.', NOT_ALLOWED: '지금은 할 수 없어요.', DISCUSSION: '아직 토론 시간이에요.',
   AVATAR_TAKEN: '다른 사람이 쓰는 캐릭터예요.', BAD_AVATAR: '고를 수 없는 캐릭터예요.',
+  SABOTAGE: '불부터 꺼야 해요.',
   NO_TASKS: '미션을 한 개 이상 적어 주세요.', SERVER_FULL: '서버에 방이 너무 많아요.', WRONG_PHASE: '게임 상황이 바뀌었어요.',
 };
 
@@ -15,6 +16,7 @@ const store = {
   get token() { return localStorage.getItem('au_token'); },
   set token(v) { v ? localStorage.setItem('au_token', v) : localStorage.removeItem('au_token'); },
 };
+let scanner = null, lastBeep = 0;
 let state = null, offset = 0, signature = '', view = null, secretOpen = false, busy = false;
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -72,6 +74,7 @@ function notify(prev, next) {
   if (!prev) return;
   if (prev.phase !== next.phase) { secretOpen = false; window.scrollTo(0, 0); }
   if (prev.phase !== 'meeting' && next.phase === 'meeting') alarm(next.meeting.kind);
+  else if (!prev.sabotage_deadline && next.sabotage_deadline) { lastBeep = Date.now(); alarm('fire'); }
   else if (prev.me.alive && !next.me.alive && next.phase === 'playing') navigator.vibrate?.([400, 150, 400]);
 }
 
@@ -103,10 +106,12 @@ function tone(at, dur, from, to = from, type = 'square') {
 
 function alarm(kind) {
   const report = kind === 'report';
-  navigator.vibrate?.(report ? [500, 150, 500, 150, 800] : [200, 100, 200, 100, 200, 100, 600]);
+  navigator.vibrate?.(kind === 'fire' ? [800, 200, 800] : report ? [500, 150, 500, 150, 800] : [200, 100, 200, 100, 200, 100, 600]);
   if (!audio) return;
   audio.resume();
-  if (report) { // 시체 신고: 위아래로 우는 사이렌
+  if (kind === 'fire') { // 화재: 높낮이가 번갈아 울리는 경보
+    for (let i = 0; i < 4; i++) tone(i * 0.3, 0.28, i % 2 ? 740 : 1040);
+  } else if (report) { // 시체 신고: 위아래로 우는 사이렌
     for (let i = 0; i < 3; i++) { tone(i * 0.6, 0.3, 500, 950, 'sawtooth'); tone(i * 0.6 + 0.3, 0.3, 950, 500, 'sawtooth'); }
   } else { // 긴급 회의: 빠른 경보음
     for (let i = 0; i < 6; i++) tone(i * 0.22, 0.16, i % 2 ? 660 : 880);
@@ -149,7 +154,7 @@ function lobbyHtml() {
       ${owner && !mine ? `disabled title="${esc(owner.name)}"` : ''}>${a}</button>`;
   }).join('')}</div><p class="small muted">흐린 캐릭터는 다른 사람이 쓰고 있어요.</p></div>
   <div class="card"><h3>참가자 ${n}/15</h3><ul class="list">${list}</ul></div>
-  <div class="card small muted">배신자 ${s.impostors || '자동'} · 미션 ${s.tasks_per_player}개 · 처치 대기 ${s.kill_cooldown}초 · 토론 ${s.discussion_sec}초 · 투표 ${s.voting_sec}초</div>
+  <div class="card small muted">배신자 ${s.impostors || '자동'} · 미션 ${s.tasks_per_player}개 · 처치 대기 ${s.kill_cooldown}초 · 화재 대기 ${s.sabotage_cooldown ?? 90}초 · 토론 ${s.discussion_sec}초 · 투표 ${s.voting_sec}초</div>
   ${me.host ? `<button data-a="settings">게임 설정 · 미션 목록</button>
     <button class="primary" data-a="start" ${n < 4 ? 'disabled' : ''}>${n < 4 ? `${4 - n}명 더 필요해요` : '게임 시작'}</button>`
     : '<p class="center muted">방장이 시작하기를 기다리는 중…</p>'}
@@ -160,12 +165,13 @@ function lobbyHtml() {
 const FIELDS = [
   ['impostors', '배신자 수 (0 = 자동)', 0, 3], ['tasks_per_player', '1인당 미션 수', 1, 10], ['kill_cooldown', '처치 대기 시간(초)', 0, 300],
   ['discussion_sec', '토론 시간(초)', 0, 600], ['voting_sec', '투표 시간(초)', 10, 300],
+  ['sabotage_cooldown', '화재 사보타지 대기 시간(초)', 0, 600],
   ['emergency_per_player', '1인당 긴급 회의 횟수', 0, 5], ['emergency_cooldown', '긴급 회의 대기(초)', 0, 300],
 ];
 function settingsHtml() {
   const s = state.settings;
   return `<h2>게임 설정</h2><div class="card">
-    ${FIELDS.map(([k, label, min, max]) => `<label><span>${label}</span><input type="number" id="${k}" min="${min}" max="${max}" value="${s[k]}"></label>`).join('')}
+    ${FIELDS.map(([k, label, min, max]) => `<label><span>${label}</span><input type="number" id="${k}" min="${min}" max="${max}" value="${s[k] ?? 90}"></label>`).join('')}
     <label><span>추방된 사람의 정체 공개</span><select id="reveal_role"><option value="true">공개</option><option value="false" ${s.reveal_role ? '' : 'selected'}>비공개</option></select></label>
     <label><span>미션 목록 (한 줄에 하나, "장소: 할 일" 형식 추천)</span><textarea id="tasks">${esc(s.tasks.join('\n'))}</textarea></label>
     <button class="primary" data-a="save">저장</button><button data-a="close">취소</button></div>`;
@@ -179,12 +185,20 @@ function playingHtml() {
   // 신고 전의 시체: 발견한 사람이 이 화면을 누르므로 역할과 미션은 보여주지 않는다.
   if (!me.alive && !player(me.id).dead) return bodyHtml();
   return `${me.alive ? '' : '<div class="card danger-card center"><h2>👻 유령</h2><p>말하지 말고 조용히 미션을 계속하세요.</p></div>'}
+  ${fireHtml()}
   <div class="card"><h3>전체 미션 ${done}/${total}</h3><div class="bar"><i style="width:${total ? (100 * done) / total : 0}%"></i></div></div>
   <div class="card"><h3>내 미션</h3><ul class="list">${tasks}</ul></div>
-  ${me.alive ? `<button data-a="emergency" ${me.emergencies_left < 1 || emergencyWait ? 'disabled' : ''}>🚨 긴급 회의 (${me.emergencies_left}회)<span data-until="${state.emergency_ready_at}"></span></button>` : ''}
+  ${me.alive ? `<button class="fix" data-a="fix" ${state.sabotage_deadline ? '' : 'disabled'}>🧯 사보타지 풀기</button>
+    <button data-a="emergency" ${me.emergencies_left < 1 || emergencyWait || state.sabotage_deadline ? 'disabled' : ''}>🚨 긴급 회의 (${me.emergencies_left}회)<span data-until="${state.emergency_ready_at}"></span></button>` : ''}
   <button data-a="secret">🔒 내 정체 ${secretOpen ? '숨기기' : '보기'}</button>
   ${secretOpen ? secretHtml() : ''}
   ${me.host ? '<button data-a="abort">게임 중단 (방장)</button>' : ''}`;
+}
+
+function fireHtml() {
+  if (!state.sabotage_deadline) return '';
+  return `<div class="card fire center"><h2>🔥 불이 났어요!</h2><div class="timer" data-until="${state.sabotage_deadline}" data-clock="1"></div>
+    <p>정해진 곳의 QR을 찍어 불을 끄세요. 못 끄면 배신자가 이겨요.</p></div>`;
 }
 
 function secretHtml() {
@@ -195,7 +209,8 @@ function secretHtml() {
     `<button class="mini danger" data-a="kill" data-id="${p.id}" data-cool="${me.kill_ready_at}">처치</button>`)).join('');
   return `<div class="card danger-card secret"><h2>🔪 배신자</h2>${mates ? `<p>동료: ${mates}</p>` : ''}
     <p class="small muted">위의 미션은 가짜예요. 하는 척하세요.</p>
-    ${me.alive ? `<p>처치 대기: <b data-until="${me.kill_ready_at}" data-ready="가능"></b></p><ul class="list">${targets}</ul>` : ''}</div>`;
+    ${me.alive ? `<button class="danger" data-a="sabotage" ${state.sabotage_deadline ? 'disabled' : `data-cool="${state.sabotage_ready_at}"`}>🔥 불 사보타지<span ${state.sabotage_deadline ? '' : `data-until="${state.sabotage_ready_at}"`}></span></button>
+      <p>처치 대기: <b data-until="${me.kill_ready_at}" data-ready="가능"></b></p><ul class="list">${targets}</ul>` : ''}</div>`;
 }
 
 function bodyHtml() {
@@ -245,7 +260,7 @@ function resultHtml() {
 function endedHtml() {
   const won = (state.me.role === 'impostor') === (state.winner === 'impostor');
   return `<div class="card center ${state.winner === 'impostor' ? 'danger-card' : 'ok-card'}">
-      <h1>${state.winner === 'impostor' ? '🔪 배신자 승리' : '🎉 시민 승리'}</h1><p>${won ? '당신이 이겼어요!' : '아쉽게 졌어요.'}</p></div>
+      <h1>${state.winner === 'impostor' ? '🔪 배신자 승리' : '🎉 시민 승리'}</h1>${state.end_reason === 'sabotage' ? '<p>🔥 불을 끄지 못했어요.</p>' : ''}<p>${won ? '당신이 이겼어요!' : '아쉽게 졌어요.'}</p></div>
     <div class="card"><ul class="list">${state.players.map((p) => row(p, `<span>${p.dead ? '💀 ' : ''}${roleName(p.role)}</span>${state.me.host && p.id !== state.me.id ? hostButton(p) : ''}`)).join('')}</ul></div>
     ${state.me.host ? '<button class="primary" data-a="again">대기실로 (한 판 더)</button>' : '<p class="center muted">방장이 다음 판을 준비하는 중…</p>'}`;
 }
@@ -272,7 +287,10 @@ function tick() {
   for (const el of $app.querySelectorAll('[data-cool]')) el.disabled = secondsUntil(el.dataset.cool) > 0;
   if (!state) return;
   const emergency = $app.querySelector('[data-a="emergency"]');
-  if (emergency) emergency.disabled = state.me.emergencies_left < 1 || secondsUntil(state.emergency_ready_at) > 0;
+  if (emergency) emergency.disabled = state.me.emergencies_left < 1 || !!state.sabotage_deadline || secondsUntil(state.emergency_ready_at) > 0;
+  // 불이 타는 동안 5초마다 경보
+  if (state.sabotage_deadline && Date.now() - lastBeep > 5000) { lastBeep = Date.now(); alarm('fire'); }
+  if (scanner && (state.phase !== 'playing' || !state.sabotage_deadline || !state.me.alive)) closeScanner();
   if (state.phase === 'meeting') render(); // 토론 → 투표 전환
 }
 
@@ -315,6 +333,8 @@ const actions = {
     view = null; await refresh(); render();
   },
   start: () => act('au_start'),
+  sabotage: () => confirm('불을 낼까요?') && act('au_sabotage'),
+  fix: () => openScanner(),
   avatar: (id) => act('au_set_avatar', { p_avatar: Number(id) }),
   'sound-test': () => {
     unlockAudio(); alarm('report');
@@ -334,6 +354,54 @@ $app.addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-a]');
   if (btn && !btn.disabled) actions[btn.dataset.a](btn.dataset.id);
 });
+
+// ---------- QR 스캐너 ----------
+// 화면 갱신에 영향받지 않도록 #app 밖에 띄운다.
+async function openScanner() {
+  if (scanner) return;
+  const el = document.createElement('div');
+  el.className = 'scanner';
+  el.innerHTML = '<p>불 끄는 곳의 QR을 비춰 주세요</p><video playsinline muted></video><button>닫기</button>';
+  el.querySelector('button').onclick = closeScanner;
+  document.body.append(el);
+  const me = (scanner = { el, stream: null, timer: null });
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    if (scanner !== me) return stream.getTracks().forEach((t) => t.stop());
+    me.stream = stream;
+    const video = el.querySelector('video');
+    video.srcObject = stream;
+    await video.play();
+    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const scan = async () => {
+      if (scanner !== me) return;
+      const scale = Math.min(1, 640 / (video.videoWidth || 640));
+      canvas.width = video.videoWidth * scale; canvas.height = video.videoHeight * scale;
+      let wait = 200;
+      if (canvas.width) {
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const found = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+        if (found?.data.startsWith('hidden-fire:')) {
+          const res = await act('au_fix', { p_code: found.data });
+          if (res?.ok) { closeScanner(); return toast('불을 껐어요!'); }
+          if (res) { toast('이 QR은 아니에요.'); wait = 2000; }
+        }
+      }
+      me.timer = setTimeout(scan, wait);
+    };
+    scan();
+  } catch {
+    closeScanner();
+    toast('카메라를 열 수 없어요. 카메라 권한을 허용하고 Safari나 Chrome에서 열어 주세요.');
+  }
+}
+function closeScanner() {
+  if (!scanner) return;
+  clearTimeout(scanner.timer);
+  scanner.stream?.getTracks().forEach((t) => t.stop());
+  scanner.el.remove();
+  scanner = null;
+}
 
 // 화면이 꺼지지 않게 유지
 async function keepAwake() { try { await navigator.wakeLock?.request('screen'); } catch { /* 지원하지 않는 기기 */ } }
