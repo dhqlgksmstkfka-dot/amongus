@@ -36,3 +36,7 @@ button.fix:not(:disabled) { background:#ff7a1a; color:#240e00; font-size:1.2rem;
 .scanner { position:fixed; inset:0; background:var(--bg); padding:16px; display:flex; flex-direction:column; justify-content:center; text-align:center; z-index:5; }
 .scanner video { width:100%; max-height:70vh; border-radius:16px; background:#000; }
 #toast { z-index:10; }
+.arena { position:relative; height:46vh; min-height:260px; margin:8px 0; background:#2b1608; border:1px solid #ff7a1a; border-radius:16px; overflow:hidden; touch-action:none; user-select:none; -webkit-user-select:none; }
+.flame { position:absolute; transform:translate(-50%,-50%); font-size:4rem; line-height:1; pointer-events:none; }
+.spray { position:absolute; transform:translate(-50%,-50%); font-size:4.5rem; pointer-events:none; }
+.scanner .timer { line-height:1.2; }

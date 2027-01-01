@@ -279,7 +279,7 @@ function render() {
 }
 
 function tick() {
-  for (const el of $app.querySelectorAll('[data-until]')) {
+  for (const el of document.querySelectorAll('[data-until]')) {
     const left = secondsUntil(el.dataset.until);
     if (el.dataset.clock) el.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
     else el.textContent = left ? ` ${left}초` : el.dataset.ready || '';
@@ -382,9 +382,12 @@ async function openScanner() {
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         const found = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
         if (found?.data.startsWith('hidden-fire:')) {
-          const res = await act('au_fix', { p_code: found.data });
-          if (res?.ok) { closeScanner(); return toast('불을 껐어요!'); }
-          if (res) { toast('이 QR은 아니에요.'); wait = 2000; }
+          try {
+            const ok = await rpc('au_check_qr', { p_token: store.token, p_code: found.data });
+            if (scanner !== me) return;
+            if (ok) return startExtinguisher(me, found.data);
+            toast('이 QR은 아니에요.'); wait = 2000;
+          } catch (e) { toast(explain(e)); wait = 2000; }
         }
       }
       me.timer = setTimeout(scan, wait);
@@ -395,10 +398,69 @@ async function openScanner() {
     toast('카메라를 열 수 없어요. 카메라 권한을 허용하고 Safari나 Chrome에서 열어 주세요.');
   }
 }
+// ---------- 소화기 미니게임 ----------
+// QR을 찍은 뒤: 안전핀을 뽑고, 손가락을 댄 곳에 소화액을 뿌려 불꽃을 모두 끈다.
+function stopCamera(s) {
+  clearTimeout(s.timer);
+  s.stream?.getTracks().forEach((t) => t.stop());
+}
+
+function startExtinguisher(me, code) {
+  stopCamera(me);
+  me.el.innerHTML = `<h2>🧯 불을 끄세요!</h2><div class="timer" data-until="${state.sabotage_deadline}" data-clock="1"></div>
+    <p class="hint">먼저 안전핀을 뽑으세요</p>
+    <div class="arena"><div class="spray" hidden>💨</div></div>
+    <button class="primary pin">📌 안전핀 뽑기</button><button class="cancel">닫기</button>`;
+  const $ = (q) => me.el.querySelector(q);
+  const arena = $('.arena'), spray = $('.spray'), hint = $('.hint');
+  $('.cancel').onclick = closeScanner;
+  const flames = [[18, 30], [50, 62], [80, 28], [27, 78], [74, 74]].map(([x, y]) => {
+    const el = document.createElement('span');
+    el.className = 'flame'; el.textContent = '🔥';
+    el.style.left = `${x}%`; el.style.top = `${y}%`;
+    arena.append(el);
+    return { el, hp: 1 };
+  });
+  let armed = false, point = null;
+  $('.pin').onclick = (e) => { armed = true; e.target.remove(); hint.textContent = '불꽃을 누른 채 문질러 끄세요'; };
+  const aim = (e) => { point = { x: e.clientX, y: e.clientY }; };
+  const release = () => { point = null; spray.hidden = true; };
+  arena.onpointerdown = (e) => { arena.setPointerCapture(e.pointerId); aim(e); };
+  arena.onpointermove = (e) => point && aim(e);
+  arena.onpointerup = arena.onpointercancel = release;
+
+  const finish = async () => {
+    const res = await act('au_fix', { p_code: code });
+    if (res?.ok) { closeScanner(); return toast('불을 껐어요!'); }
+    if (scanner === me) me.timer = setTimeout(finish, 1000); // 연결이 잠깐 끊긴 경우
+  };
+  const step = () => {
+    if (scanner !== me) return;
+    if (armed && point) {
+      const box = arena.getBoundingClientRect();
+      spray.hidden = false;
+      spray.style.left = `${point.x - box.left}px`; spray.style.top = `${point.y - box.top}px`;
+      for (const f of flames) {
+        const r = f.el.getBoundingClientRect();
+        if (f.hp > 0 && Math.hypot(point.x - (r.left + r.width / 2), point.y - (r.top + r.height / 2)) < 60) {
+          f.hp = Math.max(0, f.hp - 0.05);
+          f.el.style.opacity = f.hp;
+          f.el.style.transform = `translate(-50%,-50%) scale(${0.4 + 0.6 * f.hp})`;
+        }
+      }
+      const left = flames.filter((f) => f.hp > 0).length;
+      hint.textContent = left ? `남은 불꽃 ${left}개` : '진화 완료!';
+      if (!left) return finish();
+    }
+    me.timer = setTimeout(step, 50);
+  };
+  tick();
+  step();
+}
+
 function closeScanner() {
   if (!scanner) return;
-  clearTimeout(scanner.timer);
-  scanner.stream?.getTracks().forEach((t) => t.stop());
+  stopCamera(scanner);
   scanner.el.remove();
   scanner = null;
 }
