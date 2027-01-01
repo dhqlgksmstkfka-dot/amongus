@@ -1,11 +1,13 @@
 'use strict';
 const $app = document.getElementById('app');
-const AVATARS = ['🦊','🐼','🐸','🐯','🐨','🐷','🐵','🐰','🐻','🦁','🐮','🐔','🐙','🦉','🐳'];
+// 순서가 곧 DB의 캐릭터 번호다. 중간에 끼워 넣지 말 것. (최대 24개)
+const AVATARS = ['🦊','🐼','🐸','🐯','🐨','🐷','🐵','🐰','🐻','🦁','🐮','🐔','🐙','🦉','🐳','🐶','🐱','🐹','🐧','🦄','🐲','🦖','🐢','🦈'];
 const ERRORS = {
   NO_ROOM: '그런 방 코드가 없어요.', ALREADY_STARTED: '이미 게임이 시작된 방이에요.', ROOM_FULL: '방이 꽉 찼어요 (최대 15명).',
   NAME_TAKEN: '같은 이름이 이미 있어요.', BAD_NAME: '이름은 1~10자로 적어 주세요.', NEED_4: '4명 이상이어야 시작할 수 있어요.',
   HOST_ONLY: '방장만 할 수 있어요.', COOLDOWN: '아직 기다려야 해요.', NO_EMERGENCY: '긴급 회의를 다 썼어요.',
   BAD_TARGET: '고를 수 없는 사람이에요.', NOT_ALLOWED: '지금은 할 수 없어요.', DISCUSSION: '아직 토론 시간이에요.',
+  AVATAR_TAKEN: '다른 사람이 쓰는 캐릭터예요.', BAD_AVATAR: '고를 수 없는 캐릭터예요.',
   NO_TASKS: '미션을 한 개 이상 적어 주세요.', SERVER_FULL: '서버에 방이 너무 많아요.', WRONG_PHASE: '게임 상황이 바뀌었어요.',
 };
 
@@ -69,13 +71,51 @@ async function doRefresh() {
 function notify(prev, next) {
   if (!prev) return;
   if (prev.phase !== next.phase) { secretOpen = false; window.scrollTo(0, 0); }
-  if (prev.me.alive && !next.me.alive && next.phase !== 'ended') navigator.vibrate?.([400, 150, 400]);
-  else if (prev.phase !== 'meeting' && next.phase === 'meeting') navigator.vibrate?.([200, 100, 200, 100, 600]);
+  if (prev.phase !== 'meeting' && next.phase === 'meeting') alarm(next.meeting.kind);
+  else if (prev.me.alive && !next.me.alive && next.phase === 'playing') navigator.vibrate?.([400, 150, 400]);
+}
+
+// ---------- 효과음 · 진동 ----------
+// 음원 파일 없이 Web Audio로 만든다. 브라우저는 화면을 한 번 눌러야 소리를 허용한다.
+let audio;
+function unlockAudio() {
+  try {
+    // 아이폰: 무음 스위치가 켜져 있어도 효과음이 나도록
+    if (navigator.audioSession) navigator.audioSession.type = 'playback';
+    audio ??= new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state !== 'running') audio.resume();
+  } catch { /* 소리를 지원하지 않는 기기 */ }
+}
+document.addEventListener('pointerdown', unlockAudio);
+document.addEventListener('click', unlockAudio);
+
+function tone(at, dur, from, to = from, type = 'square') {
+  const osc = audio.createOscillator(), gain = audio.createGain(), t = audio.currentTime + at;
+  osc.type = type;
+  osc.frequency.setValueAtTime(from, t);
+  osc.frequency.linearRampToValueAtTime(to, t + dur);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(0.5, t + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(gain).connect(audio.destination);
+  osc.start(t); osc.stop(t + dur);
+}
+
+function alarm(kind) {
+  const report = kind === 'report';
+  navigator.vibrate?.(report ? [500, 150, 500, 150, 800] : [200, 100, 200, 100, 200, 100, 600]);
+  if (!audio) return;
+  audio.resume();
+  if (report) { // 시체 신고: 위아래로 우는 사이렌
+    for (let i = 0; i < 3; i++) { tone(i * 0.6, 0.3, 500, 950, 'sawtooth'); tone(i * 0.6 + 0.3, 0.3, 950, 500, 'sawtooth'); }
+  } else { // 긴급 회의: 빠른 경보음
+    for (let i = 0; i < 6; i++) tone(i * 0.22, 0.16, i % 2 ? 660 : 880);
+  }
 }
 
 const secondsUntil = (iso, plus = 0) => Math.max(0, Math.ceil((Date.parse(iso) + plus * 1000 - Date.now() - offset) / 1000));
 const player = (id) => state.players.find((p) => p.id === id);
-const avatar = (p) => AVATARS[state.players.indexOf(p) % AVATARS.length];
+const avatar = (p) => AVATARS[p.avatar] || '❔';
 const nameOf = (id) => { const p = player(id); return p ? `${avatar(p)} ${esc(p.name)}` : '?'; };
 const roleName = (r) => (r === 'impostor' ? '배신자' : '시민');
 
@@ -101,11 +141,18 @@ function lobbyHtml() {
     `${p.host ? '<span class="small">👑 방장</span>' : ''}${p.online ? '' : '<span class="small muted">연결 끊김</span>'}
      ${me.host && p.id !== me.id ? `<button class="mini" data-a="kick" data-id="${p.id}">내보내기</button>` : ''}`)).join('');
   return `<div class="card center"><span class="muted">방 코드</span><div class="code">${state.code}</div><button data-a="share">초대 링크 복사</button></div>
+  <div class="card"><h3>내 캐릭터</h3><div class="avatars">${AVATARS.map((a, i) => {
+    const owner = state.players.find((p) => p.avatar === i);
+    const mine = owner?.id === me.id;
+    return `<button class="${mine ? 'primary' : ''}" data-a="avatar" data-id="${i}" aria-pressed="${mine}"
+      ${owner && !mine ? `disabled title="${esc(owner.name)}"` : ''}>${a}</button>`;
+  }).join('')}</div><p class="small muted">흐린 캐릭터는 다른 사람이 쓰고 있어요.</p></div>
   <div class="card"><h3>참가자 ${n}/15</h3><ul class="list">${list}</ul></div>
   <div class="card small muted">배신자 ${s.impostors || '자동'} · 미션 ${s.tasks_per_player}개 · 처치 대기 ${s.kill_cooldown}초 · 토론 ${s.discussion_sec}초 · 투표 ${s.voting_sec}초</div>
   ${me.host ? `<button data-a="settings">게임 설정 · 미션 목록</button>
     <button class="primary" data-a="start" ${n < 4 ? 'disabled' : ''}>${n < 4 ? `${4 - n}명 더 필요해요` : '게임 시작'}</button>`
     : '<p class="center muted">방장이 시작하기를 기다리는 중…</p>'}
+  <button data-a="sound-test">🔊 소리·진동 시험</button>
   <button data-a="leave">나가기</button>`;
 }
 
@@ -257,6 +304,11 @@ const actions = {
     view = null; await refresh(); render();
   },
   start: () => act('au_start'),
+  avatar: (id) => act('au_set_avatar', { p_avatar: Number(id) }),
+  'sound-test': () => {
+    unlockAudio(); alarm('report');
+    if (!navigator.vibrate) toast('이 휴대폰(브라우저)은 진동을 지원하지 않아요.');
+  },
   task: (id) => act('au_complete_task', { p_task: Number(id) }),
   secret: () => { secretOpen = !secretOpen; render(); },
   kill: (id) => confirm(`${player(id).name}님을 처치할까요?`) && act('au_kill', { p_target: id }),
