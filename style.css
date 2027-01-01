@@ -40,3 +40,18 @@ button.fix:not(:disabled) { background:#ff7a1a; color:#240e00; font-size:1.2rem;
 .flame { position:absolute; transform:translate(-50%,-50%); font-size:4rem; line-height:1; pointer-events:none; }
 .spray { position:absolute; transform:translate(-50%,-50%); font-size:4.5rem; pointer-events:none; }
 .scanner .timer { line-height:1.2; }
+/* 미니게임 */
+.item { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); font-size:3.5rem; line-height:1; white-space:nowrap; cursor:pointer; }
+.item.big { font-size:6rem; } .item.guest { font-size:2.5rem; } .item.picked { background:var(--accent); border-radius:12px; } .item.knob { font-size:5rem; }
+.game { background:var(--card); border-color:var(--line); height:52vh; min-height:320px; }
+.game.screen { background:#06240f; border:6px solid #555; }
+.game svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.game line { stroke-width:14; stroke-linecap:round; }
+.plug { position:absolute; transform:translate(-50%,-50%); width:44px; height:32px; border-radius:8px; }
+.grid3 { display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(3,1fr); gap:8px; padding:8px; height:100%; }
+.grid3 button { margin:0; padding:0; font-size:2.8rem; background:var(--bg); } .grid3 button.wrong { background:var(--danger); }
+.need { font-size:2rem; }
+.plate, .pillow { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:#eef; pointer-events:none; }
+.plate { width:260px; height:260px; border-radius:50%; } .pillow { width:290px; height:180px; border-radius:40px; }
+.blanket { position:absolute; left:8%; right:8%; top:75%; height:100%; background:#4d8dff; border-radius:16px; text-align:center; padding-top:14px; font-size:1.4rem; font-weight:700; }
+.item.pacifier { width:64px; height:64px; border-radius:50%; border:10px solid #ff8ac0; background:#ffd0e4; }

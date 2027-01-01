@@ -8,7 +8,8 @@ const ERRORS = {
   HOST_ONLY: '방장만 할 수 있어요.', COOLDOWN: '아직 기다려야 해요.', NO_EMERGENCY: '긴급 회의를 다 썼어요.',
   BAD_TARGET: '고를 수 없는 사람이에요.', NOT_ALLOWED: '지금은 할 수 없어요.', DISCUSSION: '아직 토론 시간이에요.',
   AVATAR_TAKEN: '다른 사람이 쓰는 캐릭터예요.', BAD_AVATAR: '고를 수 없는 캐릭터예요.',
-  SABOTAGE: '불부터 꺼야 해요.',
+  SABOTAGE: '불부터 꺼야 해요.', NEED_QR: 'QR을 찍어야 하는 미션이에요.', BAD_QR: '미션 QR이 아니에요.',
+  NOT_MY_TASK: '내가 받은 미션이 아니에요.', TASK_DONE: '이미 끝낸 미션이에요.', TASK_ORDER: '앞 순서의 미션부터 해야 해요.',
   NO_TASKS: '미션을 한 개 이상 적어 주세요.', SERVER_FULL: '서버에 방이 너무 많아요.', WRONG_PHASE: '게임 상황이 바뀌었어요.',
 };
 
@@ -154,7 +155,7 @@ function lobbyHtml() {
       ${owner && !mine ? `disabled title="${esc(owner.name)}"` : ''}>${a}</button>`;
   }).join('')}</div><p class="small muted">흐린 캐릭터는 다른 사람이 쓰고 있어요.</p></div>
   <div class="card"><h3>참가자 ${n}/15</h3><ul class="list">${list}</ul></div>
-  <div class="card small muted">배신자 ${s.impostors || '자동'} · 미션 ${s.tasks_per_player}개 · 처치 대기 ${s.kill_cooldown}초 · 화재 대기 ${s.sabotage_cooldown ?? 90}초 · 토론 ${s.discussion_sec}초 · 투표 ${s.voting_sec}초</div>
+  <div class="card small muted">${s.task_mode === 'qr' ? 'QR 미션' : '직접 정한 미션'} · 배신자 ${s.impostors || '자동'} · 미션 ${s.tasks_per_player}개 · 처치 대기 ${s.kill_cooldown}초 · 화재 대기 ${s.sabotage_cooldown ?? 90}초 · 토론 ${s.discussion_sec}초 · 투표 ${s.voting_sec}초</div>
   ${me.host ? `<button data-a="settings">게임 설정 · 미션 목록</button>
     <button class="primary" data-a="start" ${n < 4 ? 'disabled' : ''}>${n < 4 ? `${4 - n}명 더 필요해요` : '게임 시작'}</button>`
     : '<p class="center muted">방장이 시작하기를 기다리는 중…</p>'}
@@ -163,7 +164,7 @@ function lobbyHtml() {
 }
 
 const FIELDS = [
-  ['impostors', '배신자 수 (0 = 자동)', 0, 3], ['tasks_per_player', '1인당 미션 수', 1, 10], ['kill_cooldown', '처치 대기 시간(초)', 0, 300],
+  ['impostors', '배신자 수 (0 = 자동)', 0, 3], ['tasks_per_player', '1인당 미션 수 (QR 미션은 묶음 수, 최대 7)', 1, 10], ['kill_cooldown', '처치 대기 시간(초)', 0, 300],
   ['discussion_sec', '토론 시간(초)', 0, 600], ['voting_sec', '투표 시간(초)', 10, 300],
   ['sabotage_cooldown', '화재 사보타지 대기 시간(초)', 0, 600],
   ['emergency_per_player', '1인당 긴급 회의 횟수', 0, 5], ['emergency_cooldown', '긴급 회의 대기(초)', 0, 300],
@@ -173,21 +174,24 @@ function settingsHtml() {
   return `<h2>게임 설정</h2><div class="card">
     ${FIELDS.map(([k, label, min, max]) => `<label><span>${label}</span><input type="number" id="${k}" min="${min}" max="${max}" value="${s[k] ?? 90}"></label>`).join('')}
     <label><span>추방된 사람의 정체 공개</span><select id="reveal_role"><option value="true">공개</option><option value="false" ${s.reveal_role ? '' : 'selected'}>비공개</option></select></label>
-    <label><span>미션 목록 (한 줄에 하나, "장소: 할 일" 형식 추천)</span><textarea id="tasks">${esc(s.tasks.join('\n'))}</textarea></label>
+    <label><span>미션 방식</span><select id="task_mode"><option value="manual">직접 정한 미션 (완료 버튼)</option><option value="qr" ${s.task_mode === 'qr' ? 'selected' : ''}>QR 미션 (QR 찍고 미니게임)</option></select></label>
+    ${[0, 1, 2].map((i) => `<label><span>QR 미션: 배선 연결 (${i + 1}/3) 장소</span><input id="wire${i}" maxlength="20" value="${esc(s.wire_places?.[i] || '')}"></label>`).join('')}
+    <label><span>직접 정한 미션 목록 (한 줄에 하나, "장소: 할 일" 형식 추천)</span><textarea id="tasks">${esc(s.tasks.join('\n'))}</textarea></label>
     <button class="primary" data-a="save">저장</button><button data-a="close">취소</button></div>`;
 }
 
 function playingHtml() {
   const me = state.me, { done, total } = state.progress;
   const tasks = state.tasks.map((t) => `<li class="${t.done ? 'done' : ''}"><span class="grow">${esc(t.title)}</span>
-    ${t.done ? '✅' : `<button class="mini" data-a="task" data-id="${t.id}" ${state.sabotage_deadline ? 'disabled' : ''}>완료</button>`}</li>`).join('');
+    ${t.done ? '✅' : t.qr ? '<span>⬜</span>' : `<button class="mini" data-a="task" data-id="${t.id}" ${state.sabotage_deadline ? 'disabled' : ''}>완료</button>`}</li>`).join('');
   const emergencyWait = secondsUntil(state.emergency_ready_at);
   // 신고 전의 시체: 발견한 사람이 이 화면을 누르므로 역할과 미션은 보여주지 않는다.
   if (!me.alive && !player(me.id).dead) return bodyHtml();
   return `${me.alive ? '' : '<div class="card danger-card center"><h2>👻 유령</h2><p>말하지 말고 조용히 미션을 계속하세요.</p></div>'}
   ${fireHtml()}
   <div class="card"><h3>전체 미션 ${done}/${total}</h3><div class="bar"><i style="width:${total ? (100 * done) / total : 0}%"></i></div></div>
-  <div class="card"><h3>내 미션</h3><ul class="list">${tasks}</ul></div>
+  <div class="card"><h3>내 미션</h3><ul class="list">${tasks}</ul>
+    ${state.tasks.some((t) => t.qr && !t.done) ? `<button class="primary" data-a="scan-task" ${state.sabotage_deadline ? 'disabled' : ''}>📷 미션 QR 찍기</button>` : ''}</div>
   ${me.alive ? `<button class="fix" data-a="fix" ${state.sabotage_deadline ? '' : 'disabled'}>🧯 사보타지 풀기</button>
     <button data-a="emergency" ${me.emergencies_left < 1 || emergencyWait || state.sabotage_deadline ? 'disabled' : ''}>🚨 긴급 회의 (${me.emergencies_left}회)<span data-until="${state.emergency_ready_at}"></span></button>` : ''}
   <button data-a="secret">🔒 내 정체 ${secretOpen ? '숨기기' : '보기'}</button>
@@ -290,7 +294,7 @@ function tick() {
   if (emergency) emergency.disabled = state.me.emergencies_left < 1 || !!state.sabotage_deadline || secondsUntil(state.emergency_ready_at) > 0;
   // 불이 타는 동안 5초마다 경보
   if (state.sabotage_deadline && Date.now() - lastBeep > 5000) { lastBeep = Date.now(); alarm('fire'); }
-  if (scanner && (state.phase !== 'playing' || !state.sabotage_deadline || !state.me.alive)) closeScanner();
+  if (scanner && !scanner.kind.valid()) closeScanner();
   if (state.phase === 'meeting') render(); // 토론 → 투표 전환
 }
 
@@ -326,7 +330,8 @@ const actions = {
   settings: () => { view = 'settings'; render(); },
   close: () => { view = null; signature = ''; render(); },
   save: async () => {
-    const p = { reveal_role: document.getElementById('reveal_role').value === 'true', tasks: document.getElementById('tasks').value.split('\n') };
+    const p = { reveal_role: document.getElementById('reveal_role').value === 'true', tasks: document.getElementById('tasks').value.split('\n'),
+      task_mode: document.getElementById('task_mode').value, wire_places: [0, 1, 2].map((i) => document.getElementById(`wire${i}`).value) };
     for (const [k] of FIELDS) { const v = parseInt(document.getElementById(k).value, 10); if (!Number.isNaN(v)) p[k] = v; }
     try { await rpc('au_update_settings', { p_token: store.token, p_settings: p }); }
     catch (e) { return toast(explain(e)); }
@@ -334,7 +339,8 @@ const actions = {
   },
   start: () => act('au_start'),
   sabotage: () => confirm('불을 낼까요?') && act('au_sabotage'),
-  fix: () => openScanner(),
+  fix: () => openScanner('fire'),
+  'scan-task': () => openScanner('task'),
   avatar: (id) => act('au_set_avatar', { p_avatar: Number(id) }),
   'sound-test': () => {
     unlockAudio(); alarm('report');
@@ -357,14 +363,37 @@ $app.addEventListener('click', (e) => {
 
 // ---------- QR 스캐너 ----------
 // 화면 갱신에 영향받지 않도록 #app 밖에 띄운다.
-async function openScanner() {
+const SCANS = {
+  fire: {
+    title: '불 끄는 곳의 QR을 비춰 주세요', prefix: 'hidden-fire:',
+    valid: () => state.phase === 'playing' && !!state.sabotage_deadline && state.me.alive,
+    async found(me, code) {
+      if (!(await rpc('au_check_qr', { p_token: store.token, p_code: code }))) return false;
+      if (scanner === me) startExtinguisher(me, code);
+      return true;
+    },
+  },
+  task: {
+    title: '미션 장소의 QR을 비춰 주세요', prefix: 'hidden-task:',
+    // 화재가 나거나, 처치당해 아직 신고 전이면 닫는다.
+    valid: () => state.phase === 'playing' && !state.sabotage_deadline && (state.me.alive || player(state.me.id).dead),
+    async found(me, code) {
+      const task = await rpc('au_qr_task', { p_token: store.token, p_code: code, p_done: false });
+      if (scanner === me) startTask(me, code, task);
+      return true;
+    },
+  },
+};
+
+async function openScanner(name) {
   if (scanner) return;
+  const kind = SCANS[name];
   const el = document.createElement('div');
   el.className = 'scanner';
-  el.innerHTML = '<p>불 끄는 곳의 QR을 비춰 주세요</p><video playsinline muted></video><button>닫기</button>';
+  el.innerHTML = `<p>${kind.title}</p><video playsinline muted></video><button>닫기</button>`;
   el.querySelector('button').onclick = closeScanner;
   document.body.append(el);
-  const me = (scanner = { el, stream: null, timer: null });
+  const me = (scanner = { el, kind, stream: null, timer: null });
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
     if (scanner !== me) return stream.getTracks().forEach((t) => t.stop());
@@ -381,11 +410,9 @@ async function openScanner() {
       if (canvas.width) {
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         const found = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
-        if (found?.data.startsWith('hidden-fire:')) {
+        if (found?.data.startsWith(kind.prefix)) {
           try {
-            const ok = await rpc('au_check_qr', { p_token: store.token, p_code: found.data });
-            if (scanner !== me) return;
-            if (ok) return startExtinguisher(me, found.data);
+            if (await kind.found(me, found.data)) return;
             toast('이 QR은 아니에요.'); wait = 2000;
           } catch (e) { toast(explain(e)); wait = 2000; }
         }
@@ -456,6 +483,30 @@ function startExtinguisher(me, code) {
   };
   tick();
   step();
+}
+
+// ---------- QR 미션 ----------
+function startTask(me, code, task) {
+  stopCamera(me);
+  me.el.innerHTML = `<h2>${esc(task.title)}</h2><p class="hint"></p><div class="arena game"></div><button class="cancel">닫기</button>`;
+  me.el.querySelector('.cancel').onclick = closeScanner;
+  let finished = false;
+  const done = async () => {
+    if (finished) return;
+    finished = true;
+    const save = async () => {
+      if (scanner !== me) return;
+      try {
+        await rpc('au_qr_task', { p_token: store.token, p_code: code, p_done: true });
+        closeScanner(); toast('미션 완료! ✅'); await refresh();
+      } catch (e) {
+        if (ERRORS[e.message]) { closeScanner(); toast(explain(e)); await refresh(); }
+        else me.timer = setTimeout(save, 1000); // 연결이 잠깐 끊긴 경우
+      }
+    };
+    me.timer = setTimeout(save, 500);
+  };
+  GAMES[task.key](me.el.querySelector('.arena'), me.el.querySelector('.hint'), done);
 }
 
 function closeScanner() {
