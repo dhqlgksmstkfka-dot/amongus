@@ -124,6 +124,7 @@ function row(p, extra = '', cls = '') {
 }
 
 // ---------- 화면 ----------
+const hostButton = (p) => `<button class="mini" data-a="host" data-id="${p.id}">방장 주기</button>`;
 function homeHtml() {
   const code = new URLSearchParams(location.search).get('room') || '';
   return `<div class="center"><h1>🕵️ 숨은 배신자</h1><p class="muted">현실에서 하는 추리 게임 · 4~15명</p></div>
@@ -139,7 +140,7 @@ function lobbyHtml() {
   const s = state.settings, me = state.me, n = state.players.length;
   const list = state.players.map((p) => row(p,
     `${p.host ? '<span class="small">👑 방장</span>' : ''}${p.online ? '' : '<span class="small muted">연결 끊김</span>'}
-     ${me.host && p.id !== me.id ? `<button class="mini" data-a="kick" data-id="${p.id}">내보내기</button>` : ''}`)).join('');
+     ${me.host && p.id !== me.id ? `${hostButton(p)}<button class="mini" data-a="kick" data-id="${p.id}">내보내기</button>` : ''}`)).join('');
   return `<div class="card center"><span class="muted">방 코드</span><div class="code">${state.code}</div><button data-a="share">초대 링크 복사</button></div>
   <div class="card"><h3>내 캐릭터</h3><div class="avatars">${AVATARS.map((a, i) => {
     const owner = state.players.find((p) => p.avatar === i);
@@ -245,7 +246,7 @@ function endedHtml() {
   const won = (state.me.role === 'impostor') === (state.winner === 'impostor');
   return `<div class="card center ${state.winner === 'impostor' ? 'danger-card' : 'ok-card'}">
       <h1>${state.winner === 'impostor' ? '🔪 배신자 승리' : '🎉 시민 승리'}</h1><p>${won ? '당신이 이겼어요!' : '아쉽게 졌어요.'}</p></div>
-    <div class="card"><ul class="list">${state.players.map((p) => row(p, `<span>${p.dead ? '💀 ' : ''}${roleName(p.role)}</span>`)).join('')}</ul></div>
+    <div class="card"><ul class="list">${state.players.map((p) => row(p, `<span>${p.dead ? '💀 ' : ''}${roleName(p.role)}</span>${state.me.host && p.id !== state.me.id ? hostButton(p) : ''}`)).join('')}</ul></div>
     ${state.me.host ? '<button class="primary" data-a="again">대기실로 (한 판 더)</button>' : '<p class="center muted">방장이 다음 판을 준비하는 중…</p>'}`;
 }
 
@@ -301,6 +302,7 @@ const actions = {
     const link = `${location.origin}${location.pathname}?room=${state.code}`;
     try { await navigator.clipboard.writeText(link); toast('복사했어요!'); } catch { prompt('이 링크를 보내 주세요', link); }
   },
+  host: (id) => confirm(`${player(id).name}님에게 방장을 넘길까요?`) && act('au_transfer_host', { p_target: id }),
   leave: async () => { await act('au_leave'); },
   kick: (id) => confirm(`${player(id).name}님을 내보낼까요?`) && act('au_leave', { p_target: id }),
   settings: () => { view = 'settings'; render(); },
