@@ -30,3 +30,4 @@ button.mini { width:auto; margin:0; padding:6px 12px; font-size:.85rem; }
 .avatars { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; }
 .avatars button { margin:0; padding:6px 0; font-size:1.6rem; }
 .avatars button:disabled { opacity:.22; filter:grayscale(1); }
+button.big { padding:28px; font-size:1.5rem; }

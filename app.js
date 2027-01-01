@@ -132,7 +132,7 @@ function homeHtml() {
     <button class="primary" data-a="join">참가하기</button><button data-a="create">새 방 만들기</button></div>
   <div class="card small muted"><h3>하는 방법</h3>
     <p>시민은 집이나 교실 곳곳의 미션을 실제로 하고 완료 버튼을 눌러요. 배신자는 몰래 다가가 상대를 살짝 터치한 뒤 휴대폰에서 처치해요.</p>
-    <p>쓰러진 사람을 발견하면 시체 신고를 눌러 회의를 열고, 투표로 배신자를 찾아내세요.</p></div>`;
+    <p>쓰러진 사람을 발견하면 그 사람 휴대폰의 시체 신고를 눌러 회의를 열고, 투표로 배신자를 찾아내세요.</p></div>`;
 }
 
 function lobbyHtml() {
@@ -175,11 +175,12 @@ function playingHtml() {
   const tasks = state.tasks.map((t) => `<li class="${t.done ? 'done' : ''}"><span class="grow">${esc(t.title)}</span>
     ${t.done ? '✅' : `<button class="mini" data-a="task" data-id="${t.id}">완료</button>`}</li>`).join('');
   const emergencyWait = secondsUntil(state.emergency_ready_at);
-  return `${me.alive ? '' : `<div class="card danger-card center"><h2>👻 당신은 쓰러졌어요</h2><p>말하지 말고, 누가 신고할 때까지 그 자리에 있어요. 회의가 끝나면 조용히 미션을 계속할 수 있어요.</p></div>`}
+  // 신고 전의 시체: 발견한 사람이 이 화면을 누르므로 역할과 미션은 보여주지 않는다.
+  if (!me.alive && !player(me.id).dead) return bodyHtml();
+  return `${me.alive ? '' : '<div class="card danger-card center"><h2>👻 유령</h2><p>말하지 말고 조용히 미션을 계속하세요.</p></div>'}
   <div class="card"><h3>전체 미션 ${done}/${total}</h3><div class="bar"><i style="width:${total ? (100 * done) / total : 0}%"></i></div></div>
   <div class="card"><h3>내 미션</h3><ul class="list">${tasks}</ul></div>
-  ${me.alive ? `<button class="danger" data-a="report-open">📢 시체 신고</button>
-    <button data-a="emergency" ${me.emergencies_left < 1 || emergencyWait ? 'disabled' : ''}>🚨 긴급 회의 (${me.emergencies_left}회)<span data-until="${state.emergency_ready_at}"></span></button>` : ''}
+  ${me.alive ? `<button data-a="emergency" ${me.emergencies_left < 1 || emergencyWait ? 'disabled' : ''}>🚨 긴급 회의 (${me.emergencies_left}회)<span data-until="${state.emergency_ready_at}"></span></button>` : ''}
   <button data-a="secret">🔒 내 정체 ${secretOpen ? '숨기기' : '보기'}</button>
   ${secretOpen ? secretHtml() : ''}
   ${me.host ? '<button data-a="abort">게임 중단 (방장)</button>' : ''}`;
@@ -196,10 +197,18 @@ function secretHtml() {
     ${me.alive ? `<p>처치 대기: <b data-until="${me.kill_ready_at}" data-ready="가능"></b></p><ul class="list">${targets}</ul>` : ''}</div>`;
 }
 
+function bodyHtml() {
+  return `<div class="card danger-card center"><h2>💀 ${nameOf(state.me.id)}님이 쓰러져 있어요</h2>
+      <p>쓰러진 사람은 말하지 말고 휴대폰을 든 채 그 자리에 있어요.</p></div>
+    <p class="center"><b>발견한 사람이 아래 버튼을 눌러 주세요.</b></p>
+    <button class="danger big" data-a="report-open">📢 시체 신고</button>
+    ${state.me.host ? '<button data-a="abort">게임 중단 (방장)</button>' : ''}`;
+}
+
 function reportHtml() {
   const others = state.players.filter((p) => p.id !== state.me.id && !p.dead);
-  return `<h2>📢 누구를 발견했나요?</h2><p class="muted small">쓰러져 있는 사람을 고르세요. 틀리면 30초 동안 다시 신고할 수 없어요.</p>
-    <div class="card"><ul class="list">${others.map((p) => row(p, `<button class="mini danger" data-a="report" data-id="${p.id}">신고</button>`)).join('')}</ul></div>
+  return `<h2>📢 발견한 사람은 누구인가요?</h2><p class="muted small">자기 이름을 고르면 바로 회의가 열려요.</p>
+    <div class="card"><ul class="list">${others.map((p) => row(p, `<button class="mini danger" data-a="report" data-id="${p.id}">나예요</button>`)).join('')}</ul></div>
     <button data-a="close">취소</button>`;
 }
 
@@ -242,7 +251,7 @@ function endedHtml() {
 
 function render() {
   if (!state) view = null;
-  else if ((view === 'settings' && state.phase !== 'lobby') || (view === 'report' && (state.phase !== 'playing' || !state.me.alive))) view = null;
+  else if ((view === 'settings' && state.phase !== 'lobby') || (view === 'report' && (state.phase !== 'playing' || state.me.alive || player(state.me.id).dead))) view = null;
   const voting = state?.phase === 'meeting' && Date.now() + offset >= Date.parse(state.phase_started_at) + state.settings.discussion_sec * 1000;
   // 바뀐 게 있을 때만 다시 그린다. 설정 화면은 입력 중인 값을 지키기 위해 그대로 둔다.
   const sig = view === 'settings' ? 'settings' : JSON.stringify([view, secretOpen, voting, state && { ...state, now: 0 }]);
@@ -313,10 +322,7 @@ const actions = {
   secret: () => { secretOpen = !secretOpen; render(); },
   kill: (id) => confirm(`${player(id).name}님을 처치할까요?`) && act('au_kill', { p_target: id }),
   'report-open': () => { view = 'report'; secretOpen = false; render(); },
-  report: async (id) => {
-    const res = await act('au_report', { p_body: id });
-    if (res && !res.ok) { toast('그 사람은 신고할 수 없어요.'); view = null; render(); }
-  },
+  report: (id) => confirm(`${player(id).name}님이 발견했나요?`) && act('au_report_body', { p_reporter: id }),
   emergency: () => confirm('긴급 회의를 열까요?') && act('au_emergency'),
   vote: (id) => confirm(id ? `${player(id).name}님에게 투표할까요?` : '건너뛸까요?') && act('au_vote', { p_target: id || null }),
   abort: () => confirm('게임을 중단하고 대기실로 돌아갈까요?') && act('au_to_lobby'),
