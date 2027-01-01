@@ -180,7 +180,7 @@ function settingsHtml() {
 function playingHtml() {
   const me = state.me, { done, total } = state.progress;
   const tasks = state.tasks.map((t) => `<li class="${t.done ? 'done' : ''}"><span class="grow">${esc(t.title)}</span>
-    ${t.done ? '✅' : `<button class="mini" data-a="task" data-id="${t.id}">완료</button>`}</li>`).join('');
+    ${t.done ? '✅' : `<button class="mini" data-a="task" data-id="${t.id}" ${state.sabotage_deadline ? 'disabled' : ''}>완료</button>`}</li>`).join('');
   const emergencyWait = secondsUntil(state.emergency_ready_at);
   // 신고 전의 시체: 발견한 사람이 이 화면을 누르므로 역할과 미션은 보여주지 않는다.
   if (!me.alive && !player(me.id).dead) return bodyHtml();
@@ -198,7 +198,7 @@ function playingHtml() {
 function fireHtml() {
   if (!state.sabotage_deadline) return '';
   return `<div class="card fire center"><h2>🔥 불이 났어요!</h2><div class="timer" data-until="${state.sabotage_deadline}" data-clock="1"></div>
-    <p>정해진 곳의 QR을 찍어 불을 끄세요. 못 끄면 배신자가 이겨요.</p></div>`;
+    <p>정해진 곳의 QR을 찍어 불을 끄세요. 못 끄면 배신자가 이겨요. 불이 꺼질 때까지 미션은 완료할 수 없어요.</p></div>`;
 }
 
 function secretHtml() {
