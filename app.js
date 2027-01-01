@@ -190,8 +190,8 @@ function secretHtml() {
   const me = state.me;
   if (me.role !== 'impostor') return '<div class="card ok-card center secret"><h2>🙂 시민</h2><p>미션을 끝내거나 배신자를 모두 추방하면 이겨요.</p></div>';
   const mates = state.players.filter((p) => p.role === 'impostor' && p.id !== me.id).map((p) => esc(p.name)).join(', ');
-  const targets = (me.targets || []).map((id) => row(player(id),
-    `<button class="mini danger" data-a="kill" data-id="${id}" data-cool="${me.kill_ready_at}">처치</button>`)).join('');
+  const targets = state.players.filter((p) => me.targets?.includes(p.id)).map((p) => row(p,
+    `<button class="mini danger" data-a="kill" data-id="${p.id}" data-cool="${me.kill_ready_at}">처치</button>`)).join('');
   return `<div class="card danger-card secret"><h2>🔪 배신자</h2>${mates ? `<p>동료: ${mates}</p>` : ''}
     <p class="small muted">위의 미션은 가짜예요. 하는 척하세요.</p>
     ${me.alive ? `<p>처치 대기: <b data-until="${me.kill_ready_at}" data-ready="가능"></b></p><ul class="list">${targets}</ul>` : ''}</div>`;
