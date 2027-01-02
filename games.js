@@ -118,7 +118,59 @@
     hint.textContent = '같은 색끼리 선을 끌어 연결하세요';
   }
 
+  // 라디오 주파수 맞추기: 아래 횡파를 위 횡파에 맞춘다. 노브 = 진동수, 페이더 = 크기(진폭).
+  function radio(arena, hint, done) {
+    const FREQ = [1, 6], AMP = [0.15, 1], TOL_F = 0.25, TOL_A = 0.08;
+    const rand = ([lo, hi]) => lo + Math.random() * (hi - lo);
+    const target = { f: rand([1.5, 5.5]), a: rand([0.3, 0.9]) };
+    let f, a;
+    do { f = rand(FREQ); a = rand(AMP); } while (Math.abs(f - target.f) < 1 || Math.abs(a - target.a) < 0.2);
+    arena.innerHTML = `<div class="screens">
+        <div class="wave"><span>수신 신호</span><svg viewBox="0 0 200 100" preserveAspectRatio="none"><polyline class="goal"/></svg></div>
+        <div class="wave"><span>내 신호</span><svg viewBox="0 0 200 100" preserveAspectRatio="none"><polyline class="mine"/></svg></div>
+      </div><div class="controls">
+        <div class="knob-dial"><i></i></div><small>진동수</small>
+        <div class="fader"><i></i></div><small>크기</small>
+      </div>`;
+    const $ = (q) => arena.querySelector(q);
+    const points = (freq, amp) => Array.from({ length: 201 }, (_, x) => `${x},${(50 - amp * 45 * Math.sin((x / 200) * freq * 2 * Math.PI)).toFixed(1)}`).join(' ');
+    const knob = $('.knob-dial'), fader = $('.fader');
+    const ratio = (v, [lo, hi]) => (v - lo) / (hi - lo);
+    const clamp = (v, [lo, hi]) => Math.max(lo, Math.min(hi, v));
+    const draw = () => {
+      $('.mine').setAttribute('points', points(f, a));
+      knob.style.transform = `rotate(${-135 + 270 * ratio(f, FREQ)}deg)`;
+      fader.firstElementChild.style.bottom = `${ratio(a, AMP) * 100}%`;
+    };
+    // 노브: 위·오른쪽으로 끌면 커지고, 아래·왼쪽으로 끌면 작아진다.
+    let last = null;
+    drag(knob, (e, start) => {
+      if (!start && last) f = clamp(f + (e.clientX - last.x - (e.clientY - last.y)) / 40, FREQ);
+      last = { x: e.clientX, y: e.clientY };
+      draw();
+    });
+    drag(fader, (e) => {
+      const r = fader.getBoundingClientRect();
+      a = clamp(AMP[0] + ((r.bottom - e.clientY) / r.height) * (AMP[1] - AMP[0]), AMP);
+      draw();
+    });
+    $('.goal').setAttribute('points', points(target.f, target.a));
+    draw();
+    let held = 0;
+    const check = () => {
+      if (!arena.isConnected) return;
+      const ok = Math.abs(f - target.f) <= TOL_F && Math.abs(a - target.a) <= TOL_A;
+      held = ok ? held + 100 : 0;
+      arena.classList.toggle('matched', ok);
+      hint.textContent = ok ? '신호가 맞았어요! 잠시 그대로…' : '아래 파형을 위 파형에 맞추세요';
+      if (held >= 1200) { hint.textContent = '통신 복구!'; return done(); }
+      setTimeout(check, 100);
+    };
+    check();
+  }
+
   window.GAMES = {
+    radio,
     eat(arena, hint, done) {
       let left = 6;
       ['🍚', '🍲', '🍗', '🥗', '🍙', '🍎'].forEach((food, i) => {
