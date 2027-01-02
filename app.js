@@ -180,10 +180,32 @@ function settingsHtml() {
     <button class="primary" data-a="save">저장</button><button data-a="close">취소</button></div>`;
 }
 
+const GROUPS = {
+  eat: '식사하기', tidy: '식사하기', wash: '식사하기', ingredients: '요리하기', stove: '요리하기', serve: '요리하기',
+  wire1: '배선 연결', wire2: '배선 연결', wire3: '배선 연결', pillow: '침대 정리하기', blanket: '침대 정리하기',
+  mouse: '쥐 잡기', bug: '컴퓨터 버그 잡기', pacifier: '아기 달래주기', sleep: '아기 달래주기',
+};
+// 내 미션을 묶음 단위로 (직접 정한 미션은 하나가 한 묶음)
+function missions() {
+  const list = new Map();
+  for (const t of state.tasks) {
+    const id = GROUPS[t.key] || t.id;
+    if (!list.has(id)) list.set(id, { name: GROUPS[t.key], steps: [] });
+    list.get(id).steps.push(t);
+  }
+  return [...list.values()];
+}
+
 function playingHtml() {
   const me = state.me, { done, total } = state.progress;
-  const tasks = state.tasks.map((t) => `<li class="${t.done ? 'done' : ''}"><span class="grow">${esc(t.title)}</span>
-    ${t.done ? '✅' : t.qr ? '<span>⬜</span>' : `<button class="mini" data-a="task" data-id="${t.id}" ${state.sabotage_deadline ? 'disabled' : ''}>완료</button>`}</li>`).join('');
+  const tasks = missions().map((m) => {
+    // 여러 단계짜리 QR 미션은 지금 할 단계 하나만 보여주고, 다 끝나면 묶음 이름으로 바꾼다.
+    const t = m.steps.find((x) => !x.done) || m.steps[0];
+    const done = m.steps.every((x) => x.done);
+    const title = done && m.steps.length > 1 ? `${m.name} (${m.steps.length})` : t.title;
+    return `<li class="${done ? 'done' : ''}"><span class="grow">${esc(title)}</span>
+    ${done ? '✅' : t.qr ? '<span>⬜</span>' : `<button class="mini" data-a="task" data-id="${t.id}" ${state.sabotage_deadline ? 'disabled' : ''}>완료</button>`}</li>`;
+  }).join('');
   const emergencyWait = secondsUntil(state.emergency_ready_at);
   // 신고 전의 시체: 발견한 사람이 이 화면을 누르므로 역할과 미션은 보여주지 않는다.
   if (!me.alive && !player(me.id).dead) return bodyHtml();
